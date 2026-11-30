@@ -1,20 +1,22 @@
-import os, json, smtplib, ssl
+import os, json, urllib.request
 from pathlib import Path
-from email.message import EmailMessage
 from playwright.sync_api import sync_playwright
 
 URL = 'https://direct.playstation.com/en-us/hardware/ps5'
 STATE = Path('stock_state.json')
+# ntfy.sh push topic. Subscribe to this exact topic in the ntfy app to get alerts.
+# Override with the NTFY_TOPIC repo secret if you want a private one.
+TOPIC = os.environ.get('NTFY_TOPIC', '').strip() or 'ps5-restock-adhiraj-9f3k2q7x'
 
-def send(subject, body):
-    sender = os.environ['SMTP_USER']
-    recipients = [x.strip() for x in os.environ['ALERT_RECIPIENTS'].split(',') if x.strip()]
-    msg = EmailMessage()
-    msg['From'], msg['To'], msg['Subject'] = sender, ', '.join(recipients), subject
-    msg.set_content(body)
-    with smtplib.SMTP_SSL('smtp.gmail.com', 465, context=ssl.create_default_context(), timeout=30) as smtp:
-        smtp.login(sender, os.environ['SMTP_PASSWORD'])
-        smtp.send_message(msg)
+def notify(title, body, priority='default'):
+    req = urllib.request.Request(
+        f'https://ntfy.sh/{TOPIC}',
+        data=body.encode('utf-8'),
+        headers={'Title': title, 'Priority': priority, 'Tags': 'video_game'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        resp.read()
 
 def scan():
     with sync_playwright() as p:
@@ -56,14 +58,17 @@ def scan():
 
 def main():
     if os.getenv('TEST_EMAIL') == 'true':
-        send('PS5 monitor: test email', 'Email delivery is configured. This is not a restock alert.')
+        notify('PS5 monitor: test', 'Push notifications are working. This is not a restock alert.')
+        print('Sent test notification to ntfy topic:', TOPIC)
         return
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
     current = scan()
     print(json.dumps(current, indent=2))
     alerts = [r for k,r in current.items() if r['status']=='available' and previous.get(k,{}).get('status')!='available']
     if alerts:
-        send('PS5 RESTOCK ALERT - PlayStation Direct', '\n\n'.join(f"{r['name']}\n{r['url']}" for r in alerts) + '\n\nAvailability may change before checkout.')
+        notify('PS5 RESTOCK - PlayStation Direct',
+               '\n\n'.join(f"{r['name']}\n{r['url']}" for r in alerts) + '\n\nAvailability may change before checkout.',
+               priority='urgent')
     for k,r in current.items():
         if r['status'] != 'unknown': previous[k] = r
     STATE.write_text(json.dumps(previous, indent=2, sort_keys=True)+'\n')

@@ -29,9 +29,7 @@ jobs:
         run: python -m playwright install chromium
       - run: python monitor.py
         env:
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          ALERT_RECIPIENTS: ${{ secrets.ALERT_RECIPIENTS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           TEST_EMAIL: ${{ inputs.test_email }}
       - name: Save stock state
         run: |
